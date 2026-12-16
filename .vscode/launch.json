@@ -1,0 +1,6 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "Wrapper Status (read only)", "type": "coreclr", "request": "launch", "preLaunchTask": "build", "program": "${workspaceFolder}/o365ComWrapper/bin/Debug/net10.0-windows/win-x86/o365ComWrapper.exe", "args": ["--status"], "cwd": "${workspaceFolder}", "console": "integratedTerminal" }
+  ]
+}

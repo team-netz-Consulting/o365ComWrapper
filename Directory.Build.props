@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Windows-only solution: do not import or resolve installed mobile/MAUI workloads. -->
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+  </PropertyGroup>
+</Project>

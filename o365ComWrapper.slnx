@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="o365ComWrapper/o365ComWrapper.csproj" />
+  <Project Path="tests/o365ComWrapper.Tests/o365ComWrapper.Tests.csproj" />
+</Solution>

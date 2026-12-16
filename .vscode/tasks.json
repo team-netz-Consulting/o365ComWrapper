@@ -1,0 +1,8 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "build", "type": "process", "command": "dotnet", "args": ["build", "o365ComWrapper.slnx", "-m:1"], "options": { "env": { "MSBuildEnableWorkloadResolver": "false" } }, "group": { "kind": "build", "isDefault": true }, "problemMatcher": "$msCompile" },
+    { "label": "test", "type": "process", "command": "dotnet", "args": ["run", "--project", "tests/o365ComWrapper.Tests"], "options": { "env": { "MSBuildEnableWorkloadResolver": "false" } }, "problemMatcher": "$msCompile" },
+    { "label": "publish", "type": "process", "command": "dotnet", "args": ["publish", "o365ComWrapper/o365ComWrapper.csproj", "-c", "Release", "-r", "win-x86", "--self-contained", "true", "-o", "artifacts/publish/win-x86"], "options": { "env": { "MSBuildEnableWorkloadResolver": "false" } }, "problemMatcher": "$msCompile" }
+  ]
+}
