@@ -57,7 +57,23 @@ public sealed class RegistrationSettings
 }
 public sealed class ConversionSettings
 {
-    public string AllowedInputDirectory { get; set; } = @"%LOCALAPPDATA%\Temp\EMS";
+    public const string SessionInputDirectory = @"%TEMP%\EMS";
+    public const string LegacyInputDirectory = @"%LOCALAPPDATA%\Temp\EMS";
+    public string AllowedInputDirectory { get; set; } = SessionInputDirectory;
+    public string[] ResolveAllowedInputDirectories()
+    {
+        var configured = AllowedInputDirectory.Replace('/', '\\').TrimEnd('\\');
+        // Keep both known EMS locations for the standard templates, including existing installs.
+        // An explicitly configured custom directory remains exclusive; never allow all of TEMP.
+        var roots = new List<string> { Settings.Resolve(AllowedInputDirectory) };
+        if (configured.Equals(SessionInputDirectory, StringComparison.OrdinalIgnoreCase) ||
+            configured.Equals(LegacyInputDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            roots.Add(Settings.Resolve(SessionInputDirectory));
+            roots.Add(Settings.Resolve(LegacyInputDirectory));
+        }
+        return roots.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
     public string Delimiter { get; set; } = "|";
     public string Encoding { get; set; } = "utf-16";
     public bool AllColumnsAsText { get; set; } = true;

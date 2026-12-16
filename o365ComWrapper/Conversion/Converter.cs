@@ -12,11 +12,13 @@ public static class Converter
 {
     public static ConversionResult Convert(string input, ConversionSettings settings)
     {
-        var root = Settings.Resolve(settings.AllowedInputDirectory);
+        var roots = settings.ResolveAllowedInputDirectories();
         var path = Path.GetFullPath(input);
-        if (path.StartsWith(@"\\", StringComparison.Ordinal) || !path.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)
-            || path.IndexOf(':', 2) >= 0 || !string.Equals(Path.GetExtension(path), ".html", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Erwartet wird eine lokale .html-Exportdatei innerhalb AllowedInputDirectory.");
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.IndexOf(':', 2) >= 0 ||
+            !string.Equals(Path.GetExtension(path), ".html", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Erwartet wird eine lokale .html-Datei ohne UNC-/Gerätepfad oder alternativen Datenstrom. Eingabe: {path}");
+        if (!roots.Any(root => path.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException($"Eingabedatei liegt außerhalb AllowedInputDirectory. Eingabe: {path}; erlaubt: {string.Join("; ", roots)}");
         if (new DriveInfo(Path.GetPathRoot(path)!).DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Ram))
             throw new InvalidDataException("Die Eingabe muss auf einem lokalen Laufwerk liegen.");
         using var source = OpenReady(path, settings);

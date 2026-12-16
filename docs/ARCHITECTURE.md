@@ -2,6 +2,17 @@
 
 Status: implementierter Diagnosepfad, reale EMS-Kompatibilität offen.
 
+Ab 0.1.30 löst ConversionSettings.ResolveAllowedInputDirectories den erlaubten Eingabebaum
+ohne globalen Benutzer-/Sitzungscache auf. Standardvorlage ist `%TEMP%\EMS`. Ausschließlich für
+diese und die alte Vorlage `%LOCALAPPDATA%\Temp\EMS` gelten beide expandierten EMS-Unterordner.
+Benutzerdefinierte Pfade erhalten keinen automatischen Fallback. Die Vorlagen werden ohne Beachtung
+der Groß-/Kleinschreibung und mit normalisierten Schrägstrichen verglichen; aufgelöste Roots werden
+ohne Duplikate zurückgegeben. Converter prüft weiterhin normalisierte absolute Pfade mit
+Verzeichnisgrenze, lokale Laufwerke, .html, keine UNC-/Gerätepfade, ADS oder Reparsepunkte.
+COM.Refresh.Input protokolliert vor Konvertierung Source, Roots und TEMP; Pfadfehler nennen Source
+und Roots. Der Benutzertrace von 16.12.2026 belegt den Pfadabbruch, aber noch nicht den tatsächlichen
+Quelldateiordner. Die Terminalserver-TEMP-Abweichung wird deshalb zunächst als Ursache vermutet.
+
 Ab 0.1.29 ist der Apphost als WinExe/Windows-GUI-Subsystem gebaut. Damit legt Windows beim
 COM-Start kein sichtbares Terminal an. NativeConsole.Prepare läuft vor der ersten Console-Nutzung:
 Embedding-Argumente verhindern jedes AttachConsole/AllocConsole. Manuelle CLI-Aufrufe verwenden

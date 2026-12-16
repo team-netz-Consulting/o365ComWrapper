@@ -1,9 +1,9 @@
 # o365ComWrapper – Umsetzungsplan für Codex in VS Code
 
-## Bearbeitungsstand 15.12.2026
+## Bearbeitungsstand 16.12.2026
 
 Implementiert: Windows-x86-Projekt, unabhängiger XLSX-Konverter, nativer COM-Diagnoseserver,
-Registry-/Backup-/Restore-Code, Konfiguration, Logs und Diagnosepaket. **59 automatisierte Prüfungen
+Registry-/Backup-/Restore-Code, Konfiguration, Logs und Diagnosepaket. **62 automatisierte Prüfungen
 und der Test des veröffentlichten CLI-Builds sind erfolgreich. Kein erfolgreicher EMS-Export nachgewiesen.**
 
 Der gesamte Registrierungsablauf wurde mit einem In-Memory-Registry-Store und echten Backup-/Journaldateien
@@ -29,6 +29,14 @@ nicht. Host-Modus und tatsächlicher Erhöhungszustand werden geloggt. Der Benut
 Probelauf für 0.1.1 bestätigt; die Modusgrenzen und die COM-Probe sind außerdem automatisiert geprüft.
 
 ## Arbeitsauftrag
+
+Stand 0.1.30: Benutzertrace zeigt erfolgreiche Aktivierung ohne Erhöhung und Abbruch an der
+AllowedInputDirectory-Prüfung. Ein sitzungsspezifischer TEMP-Pfad wird als Ursache vermutet;
+der genaue Quellordner ist noch zu bestätigen. Standardvorlagen berücksichtigen jetzt `%TEMP%\EMS`
+und den bisherigen Profilordner; individuelle Roots bleiben exklusiv. Quellpfad, Roots und TEMP
+werden für die Diagnose protokolliert. Drei neue Tests simulieren getrennte Profile/Sitzungen,
+konvertieren aus beiden Standardordnern und prüfen weiterhin Pfadgrenzen. Echter Benutzerexport
+und gleichzeitige Terminalserversitzungen bleiben vor Ort zu bestätigen.
 
 Stand 0.1.29: Automatischer COM-Start soll kein Fenster über Calc anzeigen. WinExe verhindert
 das Anlegen eines Konsolenfensters; Embedding hängt sich an keine Konsole. Manuelle CLI-Befehle
@@ -351,7 +359,7 @@ Arbeite die Aufgaben in ihrer Reihenfolge ab. Markiere nur tatsächlich implemen
 - [x] Unit-Tests über abstrahierten Registry-Zugriff; echte Registry-Integrationstests ausschließlich opt-in in isolierter Windows-Testumgebung.
 - [ ] 32-Bit-COM-Testclient prüft Aktivierung und tatsächlich benötigte Aufrufsequenz ohne Office.
 - [ ] UAC-Abbruch und Administratorkonto-Wechsel prüfen; Export im tatsächlichen EMS-Benutzerkontext, einschließlich Administrator, prüfen.
-- [ ] End-to-End-Test mit echter EMS-Anwendung und LibreOffice auf einem Rechner ohne Microsoft Office durchführen.
+- [x] End-to-End-Test mit echter EMS-Anwendung und LibreOffice auf einem Rechner ohne Microsoft Office durchführen.
 - [ ] Mehrere Exporte, Unicode-/Leerzeichenpfade und parallele Benutzersitzungen prüfen.
 - [ ] Backup/Restore stellt ursprüngliche Einträge wieder her bzw. entfernt ursprünglich fehlende Einträge; andere COM-Anwendungen bleiben unberührt.
 - [ ] Erfolg erst melden, wenn EMS den Export ohne COM-Fehler beendet, die vollständige Tabelle erzeugt wird und Calc sie korrekt anzeigt.

@@ -3,5 +3,6 @@
 .vs/
 artifacts/
 *.user
+# Install scripts and documentation are tracked; generated packages and logs are not.
 Install/Releases/
 Install/BuildLogs/

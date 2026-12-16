@@ -1,13 +1,85 @@
 # o365ComWrapper
 
-Windows-x86-COM-Wrapper mit begrenztem EMS-TEXT-Export und Diagnosemodus, Stand 0.1.29.
-**Die reale EMS-COM-Aufrufsequenz ist noch unvollständig. Dieser Stand ersetzt Excel in EMS noch nicht erfolgreich.**
-Gemessene Aufrufe und ausdrücklich freigegebene Importoptionen werden als Diagnosezustand modelliert.
-Siehe [Architektur](docs/ARCHITECTURE.md),
-[Testbericht](docs/TEST-REPORT.md) und die aktualisierte [Checkliste](o365ComWrapper/todo.md).
+Windows-x86-COM-Wrapper mit begrenztem EMS-TEXT-Export und Diagnosemodus, Stand 0.1.30.
+
+## Programmzweck
+
+o365ComWrapper ermöglicht den Tabellenexport aus der bestehenden Windows-Anwendung EMS nach
+LibreOffice Calc. EMS verwendet dafür ursprünglich die COM-Schnittstelle von Microsoft Excel.
+Der Wrapper stellt die für den untersuchten EMS-Export benötigten Aufrufe bereit und übernimmt
+die Umwandlung der Exportdatei in eine Excel-kompatible `.xlsx`-Datei. Für diesen Exportablauf
+ist keine Installation von Microsoft Excel erforderlich.
+
+Der EMS-Export einschließlich Calc-Start wurde vom Anwender auf dem Terminalserver als
+Administrator erfolgreich bestätigt. Der unterstützte Umfang richtet sich nach diesem gemessenen
+EMS-Ablauf; die vollständige Excel-Objektschnittstelle wird nicht implementiert. Andere
+EMS-Exportvarianten und der gleichzeitige Betrieb mehrerer Terminalserverbenutzer sind gesondert
+zu prüfen.
+
+### Ablauf eines Exports
+
+1. EMS fordert über `Excel.Application` einen 32-Bit-COM-Server an.
+2. Der Wrapper übernimmt die Tabellen- und Textimport-Einstellungen von EMS.
+3. Bei `QueryTable.Refresh` liest er die lokale EMS-Datei: UTF-16-LE mit BOM und Pipe-Trennzeichen,
+   trotz der Dateiendung `.html`. Der bestätigte Export enthält 39 Spalten.
+4. Er erstellt eine `.xlsx`-Datei und berücksichtigt die von EMS übergebenen Text- und
+   General-Spaltentypen. Textkennungen behalten beispielsweise führende Nullen.
+5. Bei angeforderter Sichtbarkeit öffnet er die fertige Datei in LibreOffice Calc.
+
+Die Quelldatei bleibt unverändert. Ausgaben und Fehler werden protokolliert. Der automatische
+COM-Start läuft ab Version 0.1.29 ohne Konsolenfenster.
+
+### Einsatz auf einem Terminalserver
+
+Ein Administrator installiert das Programm einmal zentral und registriert es für alle Benutzer
+unter **HKLM / Registry32**. Dabei wird die vorhandene Excel-Zuordnung vor einer Übernahme
+gesichert, damit sie wiederhergestellt werden kann. Einzelheiten stehen in der
+[Installationsanleitung](Install/README.md).
+
+EMS aktiviert anschließend den installierten Wrapper bei Bedarf. COM-Server, Exportdateien,
+Logs und Calc laufen im jeweiligen Benutzerkontext und in dessen Sitzung. Auch der Export aus
+dem Administratorkonto ist unterstützt. Die Anwendung benötigt keinen Windows-Dienst und keine
+Registrierung pro Benutzer.
+
+Standardpfade werden pro Benutzer aufgelöst:
+
+| Inhalt | Standardpfad |
+|---|---|
+| EMS-Eingabedateien | `%TEMP%\EMS` sowie der bisherige Profilpfad `%LOCALAPPDATA%\Temp\EMS` |
+| Fertige Tabellen | `%LOCALAPPDATA%\o365ComWrapper\Exports` |
+| Laufzeitprotokolle | `%LOCALAPPDATA%\o365ComWrapper\Logs` |
+| Registrierungssicherungen | `%ProgramData%\o365ComWrapper\Backups` |
+
+Die gemeinsame `appsettings.json` legt unter anderem Eingabeverzeichnis, Ausgabeverzeichnis und
+LibreOffice-Pfad fest. Auf Terminalservern muss das Eingabeverzeichnis zum tatsächlichen EMS-Pfad
+passen; Umgebungsvariablen wie `%TEMP%` werden in der jeweiligen Sitzung ausgewertet.
+
+### Export und Diagnose unterscheiden
+
+Für einen manuellen Exporttest bei vorhandener Registrierung:
+
+```powershell
+.\app\o365ComWrapper.exe --serve --excel
+```
+
+EMS anschließend im selben Benutzer- und Sitzungskontext starten. Im dauerhaft installierten
+Betrieb startet COM den Wrapper automatisch; der manuelle Aufruf entfällt.
+
+`--diagnose` zeichnet COM-Aufrufe auf und führt keinen Dateiimport oder Calc-Start aus.
+`--convert <datei> --no-open` prüft die Dateikonvertierung unabhängig von EMS und COM.
+
+### Bestandteile im Git-Repository
+
+Der Ordner [Install](Install/README.md) mit Build-, Installations-, Prüf- und
+Wiederherstellungs-Testskripten ist versioniert. Er liegt bereits innerhalb des Repositorys.
+Erzeugte Pakete unter `Install/Releases`, Protokolle unter `Install/BuildLogs` und sonstige
+Buildartefakte unter `artifacts` sind über `.gitignore` ausgeschlossen.
+
+Technische Details: [Architektur](docs/ARCHITECTURE.md), [Testbericht](docs/TEST-REPORT.md),
+[Umsetzungsplan](o365ComWrapper/todo.md) und [verbleibende Betriebsabnahme](docs/ACCEPTANCE.md).
 
 Vorliegendes Binärpaket: `artifacts/publish/win-x86/o365ComWrapper.exe`.
-Es enthält die **.NET-10-x86-Runtime**. Self-contained-Publish und COM-Prozessprobe für 0.1.29 sind geprüft.
+Es enthält die **.NET-10-x86-Runtime**. Self-contained-Publish und COM-Prozessprobe für 0.1.30 sind geprüft.
 Die Signierung des vorherigen Releases lief hier ins Zeitlimit;
 ein vollständig signiertes neues Paket muss daher lokal mit `Install\Build-Release.ps1` erstellt werden.
 
@@ -53,6 +125,16 @@ beschreibbare oder umgeleitete Installationspfade ab. Das Programm hat kein daue
 Build, Publish, normaler Debug-Start und Tests übernehmen keine produktive Registrierung.
 
 ## Status und Dateikonvertierung
+
+0.1.30 berücksichtigt sitzungsspezifische TEMP-Verzeichnisse auf Terminalservern. Beim Benutzerlauf
+aus Log `20261216_45880_6c51a1103f53460db82b32469c24ffb5_0.jsonl` wurde COM korrekt als Benutzer
+aktiviert; Refresh brach an der Eingabepfad-Prüfung ab. Neuer Standard ist `%TEMP%\EMS`.
+Für die Standardvorlagen `%TEMP%\EMS` und `%LOCALAPPDATA%\Temp\EMS` werden beide konkreten
+EMS-Unterordner im jeweiligen Benutzerkontext zugelassen. Dadurch bleiben bestehende Installationen
+mit der alten Vorlage kompatibel. Ein individuell eingestelltes Verzeichnis bleibt ausschließlich
+gültig; es wird nicht um TEMP erweitert. Weder der ganze Temp-Ordner noch andere Benutzerprofile
+werden freigegeben. Status und Fehlerlog nennen die aufgelösten Pfade; COM.Refresh.Input protokolliert
+Quelldatei, erlaubte Verzeichnisse und TEMP. Die genaue Pfadabweichung des Zielbenutzers ist noch zu bestätigen.
 
 0.1.29 startet den automatisch aktivierten COM-Server ohne Konsolenfenster. Der Windows-Apphost
 verwendet das GUI-Subsystem; bei -Embedding oder /Embedding wird keine Konsole angelegt oder
@@ -104,7 +186,7 @@ und die Kompatibilitätsversion 16.0. Das installiert/registriert nichts; die vo
 bleibt Voraussetzung. Automatische COM-Aktivierung der aktualisierten installierten EXE verwendet
 denselben Exportpfad. **`--diagnose` bleibt ohne Dateiexport, auch mit Administrator-Opt-in.**
 
-Nachweise: 59 Testfälle, einschließlich echter COM-Prozessgrenze, 39-Spalten-XLSX und Übergabe an
+Nachweise: 62 Testfälle, einschließlich echter COM-Prozessgrenze, 39-Spalten-XLSX und Übergabe an
 einen Testprozess mit Prüfung von Benutzer-SID und Sitzung. EMS und eine echte Calc-Oberfläche
 sind hier weiterhin nicht verfügbar; eine EMS-End-to-End-Abnahme ist damit nicht erfolgt.
 Mit `.\scripts\Test-PublishedRefresh.ps1` lässt sich dieser Exportpfad am Self-contained-Paket

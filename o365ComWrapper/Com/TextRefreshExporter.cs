@@ -9,6 +9,8 @@ public sealed class TextRefreshExporter(Settings settings, Log log)
 {
     public ConversionResult Export(TextRefreshRequest request)
     {
+        log.Write("COM.Refresh.Input", new { sourcePath = request.Connection.StartsWith("TEXT;", StringComparison.OrdinalIgnoreCase) ? request.Connection[5..] : null,
+            allowedInputDirectories = settings.Conversion.ResolveAllowedInputDirectories(), tempDirectory = Environment.GetEnvironmentVariable("TEMP") });
         if (!request.Connection.StartsWith("TEXT;", StringComparison.OrdinalIgnoreCase) || request.Connection.Length <= 5)
             throw new NotSupportedException("Refresh unterstützt ausschließlich lokale TEXT-Verbindungen.");
         if (request.Destination != "A1" || request.ParseType != 1 || request.Delimiter != "|")

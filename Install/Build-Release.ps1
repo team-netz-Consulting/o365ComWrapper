@@ -53,15 +53,18 @@ function Find-SignTool {
 }
 
 function Sign-And-Verify {
-    param([string]$Path)
+    param([Parameter(Mandatory)] [ValidateNotNullOrEmpty()] [string[]]$Paths)
     $signArguments = @('sign', '/sha1', $Thumbprint, '/s', 'My', '/fd', 'SHA256', '/tr', $TimestampUrl.AbsoluteUri, '/td', 'SHA256', '/v')
     if ($CertificateStore -eq 'LocalMachine') { $signArguments += '/sm' }
-    $signArguments += $Path
+    # One signing process lets the provider reuse its login across the whole batch.
+    $signArguments += $Paths
     Invoke-BoundedNative -Executable $script:signTool -Arguments $signArguments -TimeoutSeconds $SigningTimeoutSeconds
-    Invoke-BoundedNative -Executable $script:signTool -Arguments @('verify', '/pa', '/all', '/tw', '/v', $Path) -TimeoutSeconds $SigningTimeoutSeconds
-    $signature = Get-AuthenticodeSignature -LiteralPath $Path
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $Thumbprint -or !$signature.TimeStamperCertificate) {
-        throw ('Signature, signer or timestamp invalid: ' + $Path + ' (' + $signature.Status + ')')
+    Invoke-BoundedNative -Executable $script:signTool -Arguments (@('verify', '/pa', '/all', '/tw', '/v') + $Paths) -TimeoutSeconds $SigningTimeoutSeconds
+    foreach ($path in $Paths) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $path
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $Thumbprint -or !$signature.TimeStamperCertificate) {
+            throw ('Signature, signer or timestamp invalid: ' + $path + ' (' + $signature.Status + ')')
+        }
     }
 }
 
@@ -115,14 +118,14 @@ try {
     Invoke-Checked $dotnet @('publish', $project, '-c', 'Release', '-r', 'win-x86', '--self-contained', $selfContained, '--no-restore', '-m:1', '-o', $payload, $versionProperty)
     if (!$FrameworkDependent -and !(Test-Path -LiteralPath (Join-Path $payload 'coreclr.dll'))) { throw 'Self-contained runtime missing from publish output.' }
 
-    # Sign our binaries only. Keep the vendor signatures of the .NET runtime untouched.
+    # Collect our binaries and scripts for a single signing batch.
+    # Keep the vendor signatures of the .NET runtime untouched.
+    $filesToSign = @()
     foreach ($name in @('o365ComWrapper.exe', 'o365ComWrapper.dll')) {
         $binary = Join-Path $payload $name
         if (!(Test-Path -LiteralPath $binary -PathType Leaf)) { throw ('Missing application binary: ' + $binary) }
-        Sign-And-Verify $binary
+        $filesToSign += $binary
     }
-    # Verify the signed app before packaging, without registry writes or installation.
-    Invoke-Checked (Join-Path $payload 'o365ComWrapper.exe') @('--validate-settings')
     Copy-Item -LiteralPath (Join-Path $workspace 'README.md') -Destination $staging
     Copy-Item -LiteralPath (Join-Path $workspace 'docs') -Destination $staging -Recurse
     $installationTools = Join-Path $staging 'Install'
@@ -130,7 +133,11 @@ try {
     foreach ($name in @('Install-Release.ps1', 'Verify-Release.ps1', 'README.md')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $installationTools
     }
-    foreach ($name in @('Install-Release.ps1', 'Verify-Release.ps1')) { Sign-And-Verify (Join-Path $installationTools $name) }
+    foreach ($name in @('Install-Release.ps1', 'Verify-Release.ps1')) { $filesToSign += Join-Path $installationTools $name }
+    Write-Host 'Signing application and scripts together. PIN prompts depend on the smart-card driver and the signing key PIN policy.'
+    Sign-And-Verify -Paths $filesToSign
+    # Verify the signed app before packaging, without registry writes or installation.
+    Invoke-Checked (Join-Path $payload 'o365ComWrapper.exe') @('--validate-settings')
     $inventory = @(Get-ChildItem -LiteralPath $payload -File -Recurse | Sort-Object FullName | ForEach-Object {
         [ordered]@{ path = $_.FullName.Substring($payload.Length + 1); sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash; bytes = $_.Length }
     })
@@ -139,7 +146,7 @@ try {
     # Signed catalog covers JSON, documentation and runtime files as well as our signed binaries.
     $catalog = Join-Path $releaseRoot ('.catalog-' + $buildId + '.cat')
     New-FileCatalog -Path $staging -CatalogFilePath $catalog -CatalogVersion 2.0 | Out-Null
-    Sign-And-Verify $catalog
+    Sign-And-Verify -Paths @($catalog)
     if ((Test-FileCatalog -Path $staging -CatalogFilePath $catalog) -ne 'Valid') { throw 'Release catalog content verification failed.' }
     Move-Item -LiteralPath $catalog -Destination (Join-Path $staging 'o365ComWrapper.cat')
     & (Join-Path $PSScriptRoot 'Verify-Release.ps1') -ReleaseDirectory $staging -Thumbprint $Thumbprint

@@ -23,6 +23,21 @@ Token-/PIN-Abfrage benötigt, diese lokal bestätigen. Das Skript exportiert ode
 Das angegebene Zertifikat wurde lokal gefunden: team-netz Consulting GmbH, Code-Signing-EKU, privater
 Schlüssel vorhanden, gültig bis 17.12.2027. Das allein beweist noch keine erfolgreiche Signierung.
 
+EXE, DLL und beide PowerShell-Skripte werden gemeinsam in einem SignTool-Aufruf signiert.
+Der Katalog entsteht danach aus den fertigen Dateien und wird in einem zweiten Aufruf signiert.
+Das reduziert die Signierprozesse von fünf auf zwei. Das Zeitlimit gilt pro Stapel; bei Bedarf
+`-SigningTimeoutSeconds 300` verwenden.
+
+Bei einem **YubiKey mit Yubico Authenticator** steuern der PIV-Schlüssel und der Windows-Smartcard-Treiber
+die PIN-Abfragen. Die Stapelsignierung garantiert deshalb keine einmalige Abfrage. Die Schlüsselrichtlinie
+`Once` verlangt eine PIN-Verifikation pro PIV-Sitzung, `Always` pro Schlüsseloperation; Slot `9c`
+verwendet standardmäßig `Always`. Eine PIV-Sitzung entspricht nicht automatisch einem gesamten Build.
+Die Richtlinie eines vorhandenen Schlüssels kann nicht nachträglich geändert werden; sie wird beim
+Erzeugen oder Importieren festgelegt. Der Build ändert weder Schlüssel noch Token-Richtlinien und
+liest oder speichert keine PIN. Die Touch-Abfrage ist unabhängig von der PIN-Abfrage.
+Siehe [Yubico: PIN- und Touch-Richtlinien](https://docs.yubico.com/yesdk/users-manual/application-piv/pin-touch-policies.html)
+und [Microsoft: PIV-PIN-Caching im Windows-Treiber](https://learn.microsoft.com/en-us/troubleshoot/windows-client/certificates-and-public-key-infrastructure-pki/registry-keys-smart-card-pin-caching-options-not-available).
+
 Voraussetzungen:
 
 - .NET SDK **10.0.405** oder neuerer Patch derselben 10.0.4xx-Linie (`global.json`: `latestPatch`).
@@ -32,7 +47,7 @@ Voraussetzungen:
 
 ```powershell
 .\Install\Build-Release.ps1 -CheckPrerequisites
-.\Install\Build-Release.ps1 -Version 0.1.29
+.\Install\Build-Release.ps1 -Version 0.1.30
 .\Install\Build-Release.ps1 -CertificateStore LocalMachine
 .\Install\Build-Release.ps1 -SignToolPath 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe'
 .\Install\Build-Release.ps1 -TimestampUrl 'http://timestamp.digicert.com'
@@ -81,6 +96,14 @@ Vor einer lokalen Anpassung daher zunächst das unveränderte Release prüfen un
 ## Geschützt installieren und isoliert prüfen
 
 ### Terminalserver und Exporttest ab 0.1.27
+
+Ab 0.1.30 ist `%TEMP%\EMS` die Standardvorlage für Eingaben. Sie wird pro Benutzer/Sitzung
+aufgelöst, etwa unter `...\Temp\111\EMS`. Für diese und die bisherige Vorlage
+`%LOCALAPPDATA%\Temp\EMS` akzeptiert der Konverter beide konkreten EMS-Unterordner.
+Damit funktioniert auch eine beibehaltene alte Standardkonfiguration. Ein ausdrücklich
+individuell eingestellter AllowedInputDirectory-Pfad bleibt exklusiv. Der gesamte TEMP-Baum
+wird nicht zugelassen. Bei Problemen zeigen --status und COM.Refresh.Input die tatsächlichen
+Pfade; Refresh.Failed nennt Eingabedatei und erlaubte Verzeichnisse.
 
 Ab 0.1.29 läuft automatische COM-Aktivierung ohne Konsolenfenster. Dazu einmal zentral die
 installierte EXE aktualisieren. Die vorhandene HKLM-Registrierung mit demselben EXE-Pfad bleibt

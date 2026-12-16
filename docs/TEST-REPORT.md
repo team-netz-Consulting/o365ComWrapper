@@ -1,8 +1,29 @@
-# Testbericht 15.12.2026
+# Testbericht – Stand 16.12.2026
 
-Aktueller Stand: **59 automatisierte Prüfungen erfolgreich, 0 fehlgeschlagen**; zusätzlich erfolgreicher Test
+Aktueller Stand: **62 automatisierte Prüfungen erfolgreich, 0 fehlgeschlagen**; zusätzlich erfolgreicher Test
 des veröffentlichten Windows-x86-Programms einschließlich COM-Prozessübergang und geordnetem Shutdown.
 Dies ist **keine Abnahme als EMS-Excel-Ersatz**.
+
+## Benutzer-/Sitzungs-TEMP und Eingabepfade ab 0.1.30
+
+Das Log `20261216_45880_6c51a1103f53460db82b32469c24ffb5_0.jsonl` wurde gelesen. 0.1.28 wird
+in Sitzung 111 im nicht erhöhten Benutzerkontext mit textRefreshEnabled=true aktiviert.
+Die lokale TEXT-Verbindung nennt eine .html-Datei; Refresh(False) erreicht die Konvertierung,
+scheitert aber um 08:59:25 an der AllowedInputDirectory-Prüfung. Das alte Log enthält keinen
+vollständigen Quellpfad. Die genaue Abweichung ist daher noch zu bestätigen; sitzungsspezifisches
+TEMP ist die Arbeitshypothese. Es liegt noch kein erfolgreicher Benutzerexport auf dem Zielserver vor.
+
+0.1.30 erlaubt für die beiden Standardvorlagen den aufgelösten Sitzungspfad `%TEMP%\EMS` und
+den bisherigen Profilpfad `%LOCALAPPDATA%\Temp\EMS`. Individuelle Roots bleiben exklusiv.
+Drei neue Top-Level-Prüfungen konvertieren aus beiden Standardordnern einschließlich beibehaltener
+alter Konfiguration, simulieren zwei Benutzer-/Sitzungskontexte mit demselben Settings-Objekt und
+prüfen getrennte Root-/Ausgabepfade sowie Ablehnung des anderen Profils. Weiterhin werden individuelle
+Roots, TEMP außerhalb der Freigabe, gleichnamige Nachbarordner, Traversal, falsche Endung und ADS geprüft.
+Alle Testprofile liegen isoliert unter artifacts; die Umgebungsvariablen werden danach wiederhergestellt.
+Status und Fehlermeldung enthalten die konkreten Roots; COM.Refresh.Input protokolliert zusätzlich TEMP.
+Belege: `artifacts/test-0.1.30-results.txt`, `artifacts/self-contained-0.1.30-results.txt`,
+`artifacts/self-contained-refresh-0.1.30-results.txt`. Ein echter Mehrbenutzer-Terminalserverlauf ist
+dadurch nicht ersetzt.
 
 ## Automatische COM-Aktivierung ohne Konsole ab 0.1.29
 

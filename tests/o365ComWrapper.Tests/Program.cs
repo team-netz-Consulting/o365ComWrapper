@@ -88,6 +88,32 @@ string Source(string text) { var path = Path.Combine(run, Guid.NewGuid().ToStrin
 XDocument Sheet(string output) { using var zip = ZipFile.OpenRead(output); using var stream = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open(); return XDocument.Load(stream, LoadOptions.PreserveWhitespace); }
 XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
+void WithTempContext(string user, string session, Action action)
+{
+    var previousTemp = Environment.GetEnvironmentVariable("TEMP");
+    var previousLocal = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+    var local = Path.Combine(run, "rds-profiles", user, "AppData", "Local");
+    Directory.CreateDirectory(Path.Combine(local, "Temp", session));
+    try
+    {
+        Environment.SetEnvironmentVariable("LOCALAPPDATA", local);
+        Environment.SetEnvironmentVariable("TEMP", Path.Combine(local, "Temp", session));
+        action();
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable("TEMP", previousTemp);
+        Environment.SetEnvironmentVariable("LOCALAPPDATA", previousLocal);
+    }
+}
+string TempEmsSource(string directory)
+{
+    Directory.CreateDirectory(directory);
+    var file = Path.Combine(directory, "Suchliste Ä " + Guid.NewGuid().ToString("N") + ".html");
+    File.WriteAllText(file, "Kennung|Wert|\r\n00123|Benutzerdaten|\r\n", new UnicodeEncoding(false, true, true));
+    return file;
+}
+
 Test("x86 process", () => Check(IntPtr.Size == 4));
 Test("export activation permits administrator and standard tokens while diagnostics remain explicit", () =>
 {
@@ -208,6 +234,61 @@ Test("path, size, settings restrictions", () =>
     Throws<InvalidDataException>(() => Converter.Convert(Path.Combine(root, "other.html"), Config()));
     var settings = new Settings(); settings.Registration.RequireBackup = false; Throws<InvalidDataException>(settings.Validate);
     settings = new Settings(); settings.Conversion.ColumnTypes["1"] = "Decimal"; Throws<InvalidDataException>(settings.Validate);
+});
+Test("standard EMS roots accept session TEMP and legacy location including preserved configuration", () =>
+{
+    WithTempContext("UserA", "111", () =>
+    {
+        var config = new ConversionSettings();
+        var roots = config.ResolveAllowedInputDirectories(); Check(roots.Length == 2);
+        var session = Settings.Resolve(ConversionSettings.SessionInputDirectory);
+        var legacy = Settings.Resolve(ConversionSettings.LegacyInputDirectory);
+        Check(roots.Contains(session) && roots.Contains(legacy));
+        foreach (var directory in new[] { session, legacy })
+        {
+            var result = Converter.Convert(TempEmsSource(directory), config);
+            Check(result.Rows == 2 && result.Columns == 2 && File.Exists(result.OutputPath));
+        }
+        config.AllowedInputDirectory = ConversionSettings.LegacyInputDirectory;
+        Check(Converter.Convert(TempEmsSource(session), config).Rows == 2, "Existing legacy template does not accept session TEMP");
+    });
+});
+Test("EMS roots and output paths resolve per user and session without cached profile state", () =>
+{
+    var config = new ConversionSettings(); string? firstInput = null, firstOutput = null;
+    WithTempContext("UserA", "111", () =>
+    {
+        firstInput = TempEmsSource(Settings.Resolve(ConversionSettings.SessionInputDirectory));
+        firstOutput = Converter.Convert(firstInput, config).OutputPath;
+        Check(firstOutput.StartsWith(Environment.GetEnvironmentVariable("LOCALAPPDATA")!, StringComparison.OrdinalIgnoreCase));
+    });
+    WithTempContext("UserB", "112", () =>
+    {
+        var input = TempEmsSource(Settings.Resolve(ConversionSettings.SessionInputDirectory));
+        var output = Converter.Convert(input, config).OutputPath;
+        Check(output.StartsWith(Environment.GetEnvironmentVariable("LOCALAPPDATA")!, StringComparison.OrdinalIgnoreCase));
+        Check(Path.GetDirectoryName(output) != Path.GetDirectoryName(firstOutput));
+        try { Converter.Convert(firstInput!, config); throw new Exception("Other user's path was accepted"); }
+        catch (InvalidDataException ex)
+        {
+            Check(ex.Message.Contains(firstInput!) && ex.Message.Contains(Settings.Resolve(ConversionSettings.SessionInputDirectory)), "Path diagnostic does not show source and allowed root");
+        }
+    });
+});
+Test("custom input root stays exclusive and does not permit TEMP, siblings or traversal", () =>
+{
+    WithTempContext("UserC", "113", () =>
+    {
+        var custom = Path.Combine(run, "custom-ems");
+        var config = new ConversionSettings { AllowedInputDirectory = custom, OutputDirectory = Path.Combine(run, "custom-out") };
+        Check(config.ResolveAllowedInputDirectories().SequenceEqual(new[] { custom }));
+        Check(Converter.Convert(TempEmsSource(custom), config).Rows == 2);
+        Throws<InvalidDataException>(() => Converter.Convert(TempEmsSource(Settings.Resolve(ConversionSettings.SessionInputDirectory)), config));
+        Throws<InvalidDataException>(() => Converter.Convert(TempEmsSource(custom + "-sibling"), config));
+        Throws<InvalidDataException>(() => Converter.Convert(Path.Combine(custom, "..", "outside.html"), config));
+        Throws<InvalidDataException>(() => Converter.Convert(Path.Combine(custom, "input.txt"), config));
+        Throws<InvalidDataException>(() => Converter.Convert(Path.Combine(custom, "input.html:stream"), config));
+    });
 });
 Test("parallel conversion output collision isolation", () =>
 {

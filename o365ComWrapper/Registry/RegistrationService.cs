@@ -49,7 +49,7 @@ public sealed class RegistrationService(Settings settings, Log log, string? call
             Console.WriteLine($"Effektiv Registry32: {progId} [{resolved.ProgIdScope}] => {resolved.Clsid ?? "(fehlt)"} [{resolved.ClassScope}] => {resolved.LocalServer ?? "(kein lokaler EXE-Server)"}");
         }
         Console.WriteLine($"Benutzerkontext: {callerSid ?? Elevation.CurrentSid()}. HKCU-Zweige können HKLM verdecken; andere Sitzungen separat prüfen.");
-        Console.WriteLine($"Eingabe: {Settings.Resolve(settings.Conversion.AllowedInputDirectory)}\nAusgabe: {Settings.Resolve(settings.Conversion.OutputDirectory)}\nBackups: {Settings.Resolve(settings.Registration.BackupDirectory)}\nLogs: {Settings.Resolve(settings.Logging.Directory)}");
+        Console.WriteLine($"Eingabe: {string.Join("; ", settings.Conversion.ResolveAllowedInputDirectories())}\nAusgabe: {Settings.Resolve(settings.Conversion.OutputDirectory)}\nBackups: {Settings.Resolve(settings.Registration.BackupDirectory)}\nLogs: {Settings.Resolve(settings.Logging.Directory)}");
         Console.WriteLine("LibreOffice: " + (LibreOfficeLauncher.Find(settings.LibreOffice) ?? "nicht gefunden"));
         Console.WriteLine("Diagnose installieren: --register | EMS-Testübernahme: --register --excel --takeover-existing");
         Console.WriteLine("Begrenzter EMS-TEXT-Export: --serve --excel im aktuellen Benutzerkontext, auch Administrator. Diagnose ohne Export: --diagnose. Kein abgenommener vollständiger Excel-Ersatz.");
