@@ -1,8 +1,26 @@
-# Testbericht – Stand 16.12.2026
+# Testbericht – Stand 18.12.2026
 
-Aktueller Stand: **62 automatisierte Prüfungen erfolgreich, 0 fehlgeschlagen**; zusätzlich erfolgreicher Test
+Aktueller Stand: **64 automatisierte Prüfungen erfolgreich, 0 fehlgeschlagen**; zusätzlich erfolgreicher Test
 des veröffentlichten Windows-x86-Programms einschließlich COM-Prozessübergang und geordnetem Shutdown.
 Dies ist **keine Abnahme als EMS-Excel-Ersatz**.
+
+## Statusfenster und Fortschritt ab 0.1.31
+
+Der Exporthost öffnet pro erfolgreicher Application-Aktivierung ein natives Statusfenster auf
+einem eigenen STA-Thread. Die Oberfläche bleibt während synchroner COM-Verarbeitung bedienbar.
+Der neue Oberflächentest prüft Vorbereitungstext, Fortschrittswechsel auf 65 Prozent, den
+tatsächlichen Wert des Windows-Fortschrittsbalkens und die Fehlermeldung bis zum Schließen.
+Der neue Konvertertest prüft begrenzte, monoton steigende Fortschrittsmeldungen sowie das
+Ausbleiben von 100 Prozent bei einem ungültigen Import.
+
+Der vorhandene native COM-Exporttest prüft zusätzlich, dass ein fehlgeschlagener zweiter Refresh
+nach Quit und Objektfreigabe sichtbar bleibt. Erst nach dem Schließen des Fehlerfensters darf
+der Host über seine Leerlauffrist enden. Der vollständige Testlauf ergibt 64/64 erfolgreiche
+Prüfungen. Für das Self-contained-Paket prüft `scripts/Test-PublishedRefresh.ps1` denselben
+Fehlerfenster-Lebenszyklus über den tatsächlichen veröffentlichten Apphost. Es werden nur
+flüchtige eigene COM-Klassenfabriken verwendet, keine installierten Registrierungen verändert.
+
+Der direkte EMS-Lauf mit sichtbarem Statusfenster auf dem Ziel-Terminalserver steht noch aus.
 
 ## Benutzer-/Sitzungs-TEMP und Eingabepfade ab 0.1.30
 

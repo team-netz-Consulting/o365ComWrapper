@@ -126,6 +126,8 @@ public sealed partial class DiagnosticServer : IDisposable
         public readonly Dictionary<int, object> TextOptions = [];
         public string? ExportPath;
         public bool ExportOpened;
+        public ExportProgressWindow? Progress;
+        public bool ProgressFinished;
     }
     private string ObjectKind(nint self) => instances[self].Factory ? "Factory" : instances[self].Application == 0 ? "Application" : instances[self].QueryTable ? "QueryTable" : instances[self].QueryTables ? "QueryTables" : instances[self].Range is not null ? "Range" : instances[self].Worksheet ? "Worksheet" : instances[self].Workbook ? "Workbook" : "Workbooks";
     private nint GetActiveSheet(nint application)
@@ -199,6 +201,7 @@ public sealed partial class DiagnosticServer : IDisposable
             {
                 if (instance.Destination != 0) Release(instance.Destination);
                 if (instance.Application != 0) Release(instance.Parent != 0 ? instance.Parent : instance.Application);
+                else if (instance.Progress?.HasVisibleError != true) instance.Progress?.Dispose();
             }
             idleSince = Environment.TickCount64; return (uint)instance.References;
         }
@@ -213,6 +216,7 @@ public sealed partial class DiagnosticServer : IDisposable
             if (outer != 0) return unchecked((int)0x80040110); // CLASS_E_NOAGGREGATION
             var obj = Object(dispatchTable, false);
             var hr = QueryInterface(obj, ref iid, out result); Release(obj);
+            if (hr == 0 && exporter is not null) instances[obj].Progress = new ExportProgressWindow(log);
             log.Write("COM.CreateInstance", new { iid, objectId = obj.ToInt64(), hresult = hr }); return hr;
         }
         catch { return Unexpected; }
@@ -549,6 +553,7 @@ public sealed partial class DiagnosticServer : IDisposable
             if (hr == 0 && id == QuitId)
             {
                 root.Closed = true; root.Visible = false; root.SelectedRange = 0;
+                if (root.Progress?.HasVisibleError != true) root.Progress?.Dispose();
                 log.Write("COM.Quit", new { objectId = application.ToInt64(), diagnosticOnly = true });
                 return 0;
             }
@@ -563,7 +568,7 @@ public sealed partial class DiagnosticServer : IDisposable
                 else if (id == SaveDataId) instances[self].SaveData = newBoolean.Value;
                 else if (id == AdjustColumnWidthId) instances[self].AdjustColumnWidth = newBoolean.Value;
                 else instances[self].Visible = newBoolean.Value;
-                // Diagnostic state only; no desktop window, export or elevated Calc launch.
+                // In export mode Visible may hand a completed workbook to Calc.
                 var name = id switch { FieldNamesId => "COM.QueryTable.FieldNames", RowNumbersId => "COM.QueryTable.RowNumbers", FillAdjacentFormulasId => "COM.QueryTable.FillAdjacentFormulas", PreserveFormattingId => "COM.QueryTable.PreserveFormatting", RefreshOnFileOpenId => "COM.QueryTable.RefreshOnFileOpen", SavePasswordId => "COM.QueryTable.SavePassword", SaveDataId => "COM.QueryTable.SaveData", AdjustColumnWidthId => "COM.QueryTable.AdjustColumnWidth", _ => "COM.Visible" };
                 log.Write(name, new { objectId = self.ToInt64(), requested = newBoolean.Value, diagnosticOnly = true });
                 if (id == VisibleId && newBoolean.Value) OpenCompletedWorkbooks(application);
@@ -653,7 +658,15 @@ public sealed partial class DiagnosticServer : IDisposable
             }
             return hr;
         }
-        catch (Exception ex) { log.Write("COM.InvokeError", new { ex.Message, hresult = Unexpected }); return Unexpected; }
+        catch (Exception ex)
+        {
+            if (instances.TryGetValue(self, out var instance))
+            {
+                var root = instance.Application == 0 ? instance : instances[instance.Application];
+                root.Progress?.Fail(ex.Message);
+            }
+            log.Write("COM.InvokeError", new { ex.Message, hresult = Unexpected }); return Unexpected;
+        }
     }
     public static void ValidateHostMode(bool elevated, ComHostMode mode)
     {
@@ -701,14 +714,14 @@ public sealed partial class DiagnosticServer : IDisposable
                 if (status == -1) throw new System.ComponentModel.Win32Exception();
                 if (status == 0) { if (Volatile.Read(ref stopReason) == "Running") stopReason = "MessageLoopQuit"; break; }
                 TranslateMessage(ref msg); DispatchMessage(ref msg);
-                var active = locks > 0 || instances.Values.Any(i => !i.Factory && i.References > 0);
+                var active = locks > 0 || instances.Values.Any(i => !i.Factory && (i.References > 0 || i.Progress?.HasVisibleError == true));
                 var now = Environment.TickCount64;
                 if (active) idleSince = now;
                 if (!active && now - idleSince >= timeout * 1000L)
                 {
                     // Stop new activations before the final lifetime check.
                     Marshal.ThrowExceptionForHR(CoSuspendClassObjects());
-                    if (locks == 0 && !instances.Values.Any(i => !i.Factory && i.References > 0)) { stopReason = "IdleTimeout"; break; }
+                    if (locks == 0 && !instances.Values.Any(i => !i.Factory && (i.References > 0 || i.Progress?.HasVisibleError == true))) { stopReason = "IdleTimeout"; break; }
                     Marshal.ThrowExceptionForHR(CoResumeClassObjects());
                 }
                 if (mode != ComHostMode.Activation && now - heartbeatSince >= 30000)
@@ -728,6 +741,7 @@ public sealed partial class DiagnosticServer : IDisposable
     }
     public void Dispose()
     {
+        foreach (var instance in instances.Values) instance.Progress?.Dispose();
         if (cookie != 0) { CoRevokeClassObject(cookie); cookie = 0; }
         if (initialized) { CoUninitialize(); initialized = false; }
         if (!shutdownLogged) { log.Write("COM.Shutdown", new { reason = Volatile.Read(ref stopReason), createRequests, nameRequests, invokeRequests, typeInfoRequests }); shutdownLogged = true; }

@@ -1,6 +1,6 @@
 # o365ComWrapper
 
-Windows-x86-COM-Wrapper mit begrenztem EMS-TEXT-Export und Diagnosemodus, Stand 0.1.30.
+Windows-x86-COM-Wrapper mit begrenztem EMS-TEXT-Export und Diagnosemodus, Stand 0.1.31.
 
 ## Programmzweck
 
@@ -28,6 +28,22 @@ zu prüfen.
 
 Die Quelldatei bleibt unverändert. Ausgaben und Fehler werden protokolliert. Der automatische
 COM-Start läuft ab Version 0.1.29 ohne Konsolenfenster.
+
+Ab Version 0.1.31 erscheint bei erfolgreicher COM-Aktivierung im Exportmodus ein eigenes
+Statusfenster in der Benutzersitzung: zuerst „EMS-Export wird vorbereitet …“, beim Warten auf
+die Datei ein laufender Balken und anschließend Prozentwerte für Einlesen/Prüfen,
+Spaltenbreiten und XLSX-Erstellung. Die Prozentwerte beziehen sich auf die Verarbeitung im
+Wrapper; die vorherige Dateierstellung in EMS kann nicht gemessen werden. Das Fenster bleibt
+auch während synchroner COM-Aufrufe bedienbar. „Ausblenden“ oder das Schließen des Fensters
+bricht den Export nicht ab. Bei einem neuen Export erscheint wieder ein Fenster.
+
+Nach erfolgreicher Übergabe an LibreOffice schließt sich das Fenster automatisch. Wenn EMS
+die Sichtbarkeit erst später freigibt, zeigt es bis dahin eine Wartemeldung. Bei deaktiviertem
+automatischem Öffnen schließt es nach dem Fertigstellen der XLSX. Import- und Übergabefehler
+bleiben bis zum Schließen sichtbar, auch wenn EMS seine COM-Objekte bereits freigegeben hat.
+Der Wrapper beendet sich danach über seine normale Leerlauffrist. Diagnosemodus und reine
+CLI-Konvertierung öffnen kein Fortschrittsfenster. Eine nicht verfügbare Oberfläche wird
+protokolliert und verhindert den Export nicht.
 
 ### Einsatz auf einem Terminalserver
 
@@ -79,7 +95,7 @@ Technische Details: [Architektur](docs/ARCHITECTURE.md), [Testbericht](docs/TEST
 [Umsetzungsplan](o365ComWrapper/todo.md) und [verbleibende Betriebsabnahme](docs/ACCEPTANCE.md).
 
 Vorliegendes Binärpaket: `artifacts/publish/win-x86/o365ComWrapper.exe`.
-Es enthält die **.NET-10-x86-Runtime**. Self-contained-Publish und COM-Prozessprobe für 0.1.30 sind geprüft.
+Es enthält die **.NET-10-x86-Runtime**. Self-contained-Publish und COM-Prozessprobe für 0.1.31 sind geprüft.
 Die Signierung des vorherigen Releases lief hier ins Zeitlimit;
 ein vollständig signiertes neues Paket muss daher lokal mit `Install\Build-Release.ps1` erstellt werden.
 

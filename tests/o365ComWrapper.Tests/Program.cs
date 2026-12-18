@@ -22,6 +22,17 @@ var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../
 Directory.CreateDirectory(root);
 var comLogDirectory = Environment.GetEnvironmentVariable("O365COMWRAPPER_TEST_LOG_DIRECTORY") ?? Path.Combine(root, "logs");
 if (args.FirstOrDefault() == "--registry-integration") return IsolatedRegistryTests.Run(root);
+if (args.FirstOrDefault() == "--close-progress-error")
+{
+    var processId = int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture);
+    nint window = 0;
+    if (!SpinWait.SpinUntil(() =>
+    {
+        window = ComHostTestControl.ProgressWindow(processId);
+        return window != 0 && ComHostTestControl.Text(ComHostTestControl.FindWindowEx(window, 0, "STATIC", null)).Contains("nicht abgeschlossen");
+    }, 5000)) { Console.Error.WriteLine("Expected persistent export error window"); return 1; }
+    ComHostTestControl.Close(window); return 0;
+}
 if (args.FirstOrDefault() == "--com-server-export")
 {
     var input = Environment.GetEnvironmentVariable("O365COMWRAPPER_TEST_REFRESH_INPUT")!;
@@ -640,6 +651,36 @@ Test("missing Calc preserves the finished workbook and names its path", () =>
     try { LibreOfficeLauncher.Open(workbook, new LibreOfficeSettings(), _ => false); throw new Exception("Expected missing Calc"); }
     catch (FileNotFoundException ex) { Check(ex.Message.Contains(workbook) && File.Exists(workbook)); }
 });
+Test("progress window responds during a blocked caller and keeps errors until dismissed", () =>
+{
+    using var window = new ExportProgressWindow(new Log(new LogSettings { Directory = Path.Combine(run, "progress-logs") }));
+    nint hwnd = 0;
+    Check(SpinWait.SpinUntil(() => (hwnd = ComHostTestControl.ProgressWindow(Environment.ProcessId)) != 0, 5000), "Progress window missing");
+    var label = ComHostTestControl.FindWindowEx(hwnd, 0, "STATIC", null);
+    var bar = ComHostTestControl.FindWindowEx(hwnd, 0, "msctls_progress32", null);
+    Check(ComHostTestControl.Text(label).Contains("vorbereitet"), "Initial status missing");
+    window.Report(new("Excel-Datei erstellen …", 65));
+    Check(SpinWait.SpinUntil(() => ComHostTestControl.Text(label).Contains("65 %"), 5000), "Window did not repaint while caller waited");
+    Check(ComHostTestControl.SendMessage(bar, 0x0408, 0, 0) == 65, "Progress control position incorrect");
+    window.Fail("Testfehler beim Schreiben");
+    Check(SpinWait.SpinUntil(() => ComHostTestControl.Text(label).Contains("Testfehler"), 5000) && window.HasVisibleError);
+    ComHostTestControl.Close(hwnd);
+    Check(SpinWait.SpinUntil(() => window.IsClosed, 5000) && !window.HasVisibleError, "Error window did not close");
+});
+Test("conversion progress is monotonic and completes only after output is available", () =>
+{
+    var progress = new ProgressRecorder();
+    var source = Source("a|b|\r\n" + string.Concat(Enumerable.Repeat("x|y|\r\n", 2000)));
+    var result = Converter.Convert(source, Config(), progress);
+    Check(progress.Events[0].Percent is null && progress.Events[^1].Percent == 100);
+    var numbers = progress.Events.Where(p => p.Percent.HasValue).Select(p => p.Percent!.Value).ToArray();
+    Check(numbers.All(p => p is >= 0 and <= 100) && numbers.SequenceEqual(numbers.Order()));
+    Check(numbers.Any(p => p is > 45 and < 98) && File.Exists(result.OutputPath));
+    Check(progress.Events.Count < 120, "Progress updates should be bounded by percentages");
+    var failed = new ProgressRecorder();
+    Throws<InvalidDataException>(() => Converter.Convert(Source("a|b|\r\nx|y|z|\r\n"), Config(), failed));
+    Check(failed.Events.All(p => p.Percent != 100), "Failed import reported success");
+});
 Test("Refresh exporter honors General and Text without changing shared settings or source", () =>
 {
     var config = Config(); var settings = new Settings { Conversion = config };
@@ -698,6 +739,14 @@ Test("native TEXT Refresh exports 39 columns and opens Calc once in caller sessi
         var ready = server.StandardOutput.ReadLineAsync(); Check(ready.Wait(10000) && ready.Result!.Contains("bereit"));
         using var client = Start("--com-client-export"); Check(client.WaitForExit(30000), "Refresh client timeout");
         Check(client.ExitCode == 0, client.StandardOutput.ReadToEnd() + client.StandardError.ReadToEnd());
+        nint errorWindow = 0;
+        Check(SpinWait.SpinUntil(() =>
+        {
+            errorWindow = ComHostTestControl.ProgressWindow(server.Id);
+            var label = ComHostTestControl.FindWindowEx(errorWindow, 0, "STATIC", null);
+            return errorWindow != 0 && ComHostTestControl.Text(label).Contains("nicht abgeschlossen");
+        }, 5000), "Refresh error must remain visible after COM Quit/release");
+        ComHostTestControl.Close(errorWindow);
         Check(server.WaitForExit(10000) && server.ExitCode == 0, "Refresh host shutdown failed");
         var output = Directory.GetFiles(Path.Combine(directory,"exports"),"*.xlsx").Single();
         var deadline = Stopwatch.StartNew(); while (!File.Exists(output + ".receipt.json") && deadline.ElapsedMilliseconds < 5000) Thread.Sleep(50);

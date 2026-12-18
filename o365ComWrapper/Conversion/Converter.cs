@@ -10,8 +10,9 @@ public sealed record ConversionResult(string OutputPath, int Rows, int Columns);
 
 public static class Converter
 {
-    public static ConversionResult Convert(string input, ConversionSettings settings)
+    public static ConversionResult Convert(string input, ConversionSettings settings, IProgress<ConversionProgress>? progress = null)
     {
+        progress?.Report(new("Auf Exportdatei warten …"));
         var roots = settings.ResolveAllowedInputDirectories();
         var path = Path.GetFullPath(input);
         if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.IndexOf(':', 2) >= 0 ||
@@ -26,6 +27,15 @@ public static class Converter
         var count = 0;
         var columns = -1;
         var dropLast = true;
+        var lastPercent = -1;
+        void ReadingProgress()
+        {
+            var percent = (int)(source.Position * 30 / Math.Max(1, source.Length));
+            if (percent == lastPercent) return;
+            lastPercent = percent;
+            progress?.Report(new("Daten einlesen und prüfen …", percent));
+        }
+        progress?.Report(new("Daten einlesen und prüfen …", 0));
         foreach (var row in Rows(source))
         {
             if (columns < 0) columns = row.Cells.Length;
@@ -37,6 +47,7 @@ public static class Converter
                 XmlConvert.VerifyXmlChars(cell);
             }
             if (++count > 1048576) throw new InvalidDataException("Mehr als 1048576 Zeilen.");
+            ReadingProgress();
         }
         if (count == 0) throw new InvalidDataException("Exportdatei enthält keine Zeilen.");
         if (dropLast) columns--;
@@ -52,10 +63,12 @@ public static class Converter
         {
             using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
             {
-                using (var zip = new ZipArchive(file, ZipArchiveMode.Create, true)) WriteWorkbook(zip, source, settings, columns, count);
+                using (var zip = new ZipArchive(file, ZipArchiveMode.Create, true)) WriteWorkbook(zip, source, settings, columns, count, progress);
+                progress?.Report(new("Excel-Datei fertigstellen …", 99));
                 file.Flush(true);
             }
             File.Move(temp, output, false);
+            progress?.Report(new("Excel-Datei erstellt.", 100));
             return new(output, count, columns);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
@@ -89,7 +102,7 @@ public static class Converter
             if ((File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Reparse-/Linkpfade werden nicht unterstützt.");
     }
     private const string Ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-    private static void WriteWorkbook(ZipArchive zip, Stream source, ConversionSettings settings, int columns, int rows)
+    private static void WriteWorkbook(ZipArchive zip, Stream source, ConversionSettings settings, int columns, int rows, IProgress<ConversionProgress>? progress)
     {
         Add(zip, "[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/><Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/></Types>");
         Add(zip, "_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>");
@@ -97,8 +110,20 @@ public static class Converter
         Add(zip, "xl/_rels/workbook.xml.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>");
         Add(zip, "xl/styles.xml", $"<styleSheet xmlns=\"{Ns}\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf/></cellStyleXfs><cellXfs count=\"4\"><xf numFmtId=\"49\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/><xf numFmtId=\"49\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/></cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>");
         var widths = new int[columns];
+        var scanned = 0;
+        var lastPercent = -1;
+        void Report(string message, int percent)
+        {
+            if (percent == lastPercent) return;
+            lastPercent = percent;
+            progress?.Report(new(message, percent));
+        }
+        Report("Spaltenbreiten ermitteln …", 30);
         foreach (var row in Rows(source))
+        {
             for (var i = 0; i < columns; i++) widths[i] = Math.Max(widths[i], Math.Min(settings.MaxColumnWidth, row.Cells[i].Length + 2));
+            Report("Spaltenbreiten ermitteln …", 30 + (int)(++scanned * 15L / rows));
+        }
         using var entry = zip.CreateEntry("xl/worksheets/sheet1.xml").Open();
         using var xml = XmlWriter.Create(entry, new XmlWriterSettings { Encoding = new UTF8Encoding(false), CloseOutput = false, NewLineHandling = NewLineHandling.Entitize });
         xml.WriteStartDocument(); xml.WriteStartElement("worksheet", Ns);
@@ -116,6 +141,7 @@ public static class Converter
         }
         xml.WriteEndElement(); xml.WriteStartElement("sheetData");
         var r = 0;
+        Report("Excel-Datei erstellen …", 45);
         foreach (var row in Rows(source))
         {
             r++; xml.WriteStartElement("row"); xml.WriteAttributeString("r", r.ToString());
@@ -149,6 +175,7 @@ public static class Converter
                 xml.WriteEndElement();
             }
             xml.WriteEndElement();
+            Report("Excel-Datei erstellen …", 45 + (int)(r * 53L / rows));
         }
         xml.WriteEndElement();
         if (settings.Header && settings.AutoFilter) { xml.WriteStartElement("autoFilter"); xml.WriteAttributeString("ref", $"A1:{ColumnName(columns)}{rows}"); xml.WriteEndElement(); }

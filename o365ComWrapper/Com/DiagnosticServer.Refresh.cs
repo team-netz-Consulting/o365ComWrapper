@@ -27,6 +27,14 @@ public sealed partial class DiagnosticServer
         log.Write("COM.QueryTable.Refresh.Request", new { objectId = self.ToInt64(), flags, lcid, argumentCount = args.Count,
             backgroundQuery = background, diagnosticOnly = exporter is null, hresult = hr });
         if (hr != 0) return hr;
+        var root = instances[application];
+        if (root.ProgressFinished)
+        {
+            root.Progress?.Dispose();
+            root.Progress = new ExportProgressWindow(log);
+            root.ProgressFinished = false;
+        }
+        root.Progress?.Report(new("EMS-Export wird vorbereitet …"));
         try
         {
             var query = instances[self];
@@ -44,16 +52,22 @@ public sealed partial class DiagnosticServer
                 ? ((object[])array).Select(Convert.ToInt32).ToArray() : [];
             var refresh = new TextRefreshRequest(query.Connection ?? "", instances[query.Destination].Range!.ToString(),
                 query.TextFileParseType, (string)Option("TextFileOtherDelimiter"), types, query.FieldNames, query.AdjustColumnWidth);
-            var converted = exporter!.Export(refresh);
+            var converted = exporter!.Export(refresh, root.Progress);
             var sheet = instances[query.Parent].Parent;
             var workbook = instances[instances[sheet].Parent];
             workbook.ExportPath = converted.OutputPath; workbook.ExportOpened = false;
+            if (!exporter.OpenAfterConversion)
+            {
+                root.Progress?.Dispose(); root.ProgressFinished = true;
+            }
+            else root.Progress?.Report(new("Excel-Datei erstellt. Auf Freigabe durch EMS warten …"));
             OpenCompletedWorkbooks(application);
             if (result != 0) { Marshal.WriteInt16(result, 11); Marshal.WriteInt16(result, 8, -1); }
             return 0;
         }
         catch (Exception ex)
         {
+            root.Progress?.Fail(ex.Message);
             hr = ex is NotSupportedException ? unchecked((int)0x80004001) : unchecked((int)0x800A03EC);
             log.Write("COM.QueryTable.Refresh.Failed", new { objectId = self.ToInt64(), ex.Message, hresult = hr });
             return hr;
@@ -62,9 +76,17 @@ public sealed partial class DiagnosticServer
     private void OpenCompletedWorkbooks(nint application)
     {
         if (exporter is null || !exporter.OpenAfterConversion || !instances[application].Visible) return;
+        var opened = false;
         foreach (var workbook in instances.Values.Where(x => x.Workbook && x.Application == application && x.ExportPath is not null && !x.ExportOpened))
         {
+            instances[application].Progress?.Report(new("Datei an LibreOffice übergeben …"));
             exporter.Open(workbook.ExportPath!); workbook.ExportOpened = true;
+            opened = true;
+        }
+        if (opened)
+        {
+            instances[application].Progress?.Dispose();
+            instances[application].ProgressFinished = true;
         }
     }
 }

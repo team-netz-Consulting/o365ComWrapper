@@ -56,6 +56,9 @@ try {
         if ($client.ExitCode -ne 0) { throw ($stdout.Result + $stderr.Result) }
         $stdout.Result.Trim()
     } finally { $client.Dispose() }
+    # The probe deliberately rejects a second Refresh. Its error stays visible even after COM Quit.
+    & $peer --close-progress-error $server.Id
+    if ($LASTEXITCODE -ne 0) { throw 'Published export error window missing or unresponsive' }
     if (!$server.WaitForExit(40000)) { throw 'Refresh host shutdown timeout' }
     $server.Refresh()
     if ($server.ExitCode -ne 0) { throw 'Refresh host failed' }

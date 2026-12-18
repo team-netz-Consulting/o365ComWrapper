@@ -7,7 +7,7 @@ public sealed record TextRefreshRequest(string Connection, string Destination, i
 
 public sealed class TextRefreshExporter(Settings settings, Log log)
 {
-    public ConversionResult Export(TextRefreshRequest request)
+    public ConversionResult Export(TextRefreshRequest request, IProgress<ConversionProgress>? progress = null)
     {
         log.Write("COM.Refresh.Input", new { sourcePath = request.Connection.StartsWith("TEXT;", StringComparison.OrdinalIgnoreCase) ? request.Connection[5..] : null,
             allowedInputDirectories = settings.Conversion.ResolveAllowedInputDirectories(), tempDirectory = Environment.GetEnvironmentVariable("TEMP") });
@@ -27,7 +27,7 @@ public sealed class TextRefreshExporter(Settings settings, Log log)
             config.ColumnTypes = request.ColumnTypes.Select((type, i) => (type, i))
                 .ToDictionary(x => (x.i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), x => x.type == 2 ? "Text" : "General");
         }
-        var result = Converter.Convert(request.Connection[5..], config);
+        var result = Converter.Convert(request.Connection[5..], config, progress);
         log.Write("COM.Refresh.Complete", new { result.OutputPath, result.Rows, result.Columns, imported = true });
         return result;
     }
