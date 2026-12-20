@@ -10,7 +10,7 @@ public sealed record ConversionResult(string OutputPath, int Rows, int Columns);
 
 public static class Converter
 {
-    public static ConversionResult Convert(string input, ConversionSettings settings, IProgress<ConversionProgress>? progress = null)
+    public static ConversionResult Convert(string input, ConversionSettings settings, IProgress<ConversionProgress>? progress = null, Log? log = null)
     {
         progress?.Report(new("Auf Exportdatei warten …"));
         var roots = settings.ResolveAllowedInputDirectories();
@@ -24,6 +24,19 @@ public static class Converter
             throw new InvalidDataException("Die Eingabe muss auf einem lokalen Laufwerk liegen.");
         using var source = OpenReady(path, settings);
         RejectLinks(path);
+        try
+        {
+            if (source.Length > settings.MaxInputBytes) throw new InvalidDataException("Quelldatei überschreitet MaxInputBytes.");
+            return ConvertOpened(path, source, settings, progress);
+        }
+        catch (Exception ex)
+        {
+            log?.SaveFailedInput(source, path, ex.Message);
+            throw;
+        }
+    }
+    private static ConversionResult ConvertOpened(string path, FileStream source, ConversionSettings settings, IProgress<ConversionProgress>? progress)
+    {
         var count = 0;
         var columns = -1;
         var dropLast = true;
@@ -81,9 +94,7 @@ public static class Converter
             try
             {
                 // Exclusive access prevents writers changing the source between validation and writing.
-                var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
-                if (stream.Length > settings.MaxInputBytes) { stream.Dispose(); throw new InvalidDataException("Quelldatei überschreitet MaxInputBytes."); }
-                return stream;
+                return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
             }
             catch (IOException) when (timer.Elapsed.TotalSeconds < settings.ReadinessTimeoutSeconds) { Thread.Sleep(150); }
         }

@@ -64,7 +64,7 @@ public static class Program
                 case "--restore": stage = 5; registration.Restore(args[1]); return 0;
                 case "--convert":
                     stage = 6;
-                    var result = Converter.Convert(args[1], settings.Conversion);
+                    var result = Converter.Convert(args[1], settings.Conversion, log: log);
                     Console.WriteLine($"XLSX erstellt: {result.OutputPath}\n{result.Rows} Zeilen, {result.Columns} Spalten.");
                     log.Write("Conversion.Complete", result);
                     if (!args.Contains("--no-open") && (args.Contains("--open") || settings.LibreOffice.OpenAfterConversion))

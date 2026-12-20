@@ -513,6 +513,19 @@ der Tabellenkalkulation; Kennungen und präzisionskritische Werte sollten Text b
 
 ## Logs und Diagnosepaket
 
+Bei einem Konvertierungsfehler wird die bereits geöffnete EMS-Quelldatei unverändert als
+`failed-input_<Zeit>_<Prozess>_<Korrelation>_<ID>.html` im Benutzerlogordner gesichert.
+Das Ereignis `Conversion.FailedInput.Saved` nennt Originalpfad, Sicherungspfad und Fehler.
+Dies gilt für COM-Export und CLI-Konvertierung, auch beim Überschreiten von `MaxInputBytes`.
+Nicht zugelassene, fehlende oder nicht lesbare Eingaben können nicht gesichert werden.
+Scheitert die Sicherung, wird `Conversion.FailedInput.Failed` protokolliert; der ursprüngliche
+Importfehler bleibt erhalten. Die Quelldatei wird nicht verändert oder gelöscht.
+Die Sicherungen enthalten vollständige Exportdaten, unabhängig von `IncludeCellValues`,
+und werden wie die Protokolle nach `Logging.RetentionDays` beim nächsten Logeintrag entfernt
+(standardmäßig 14 Tage). `MaxFileSizeMB` begrenzt nur JSONL-Dateien, nicht die Sicherungen.
+Diagnosepakete mit `--include-logs` enthalten weiterhin nur die JSONL-Protokolle;
+Quelldateisicherungen bei Bedarf separat weitergeben.
+
 JSONL-Dateien enthalten Zeit mit UTC-Offset, Version, PID, Sitzung, Korrelations-ID, Ereignis und Ergebnis.
 Pro Prozess/Lauf eigene Dateien, begrenzte Segmente und zeitliche Aufbewahrung; keine gemeinsamen Logdateien
 zwischen Prozessen. Zellwerte werden beim Konvertieren nicht geloggt. Methodennamen, Dateipfade, Benutzernamen

@@ -27,7 +27,7 @@ public sealed class TextRefreshExporter(Settings settings, Log log)
             config.ColumnTypes = request.ColumnTypes.Select((type, i) => (type, i))
                 .ToDictionary(x => (x.i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), x => x.type == 2 ? "Text" : "General");
         }
-        var result = Converter.Convert(request.Connection[5..], config, progress);
+        var result = Converter.Convert(request.Connection[5..], config, progress, log);
         log.Write("COM.Refresh.Complete", new { result.OutputPath, result.Rows, result.Columns, imported = true });
         return result;
     }

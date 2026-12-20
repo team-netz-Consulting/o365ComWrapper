@@ -696,6 +696,52 @@ Test("Refresh exporter honors General and Text without changing shared settings 
     Check(cells["D2"].Value == "=1+1" && !cells["D2"].Elements(ns + "f").Any());
     Check(config.AllColumnsAsText && config.ColumnTypes.Count == 0 && original.SequenceEqual(File.ReadAllBytes(source)));
 });
+Test("failed Refresh preserves exact source bytes and logs the backup path", () =>
+{
+    var directory = Path.Combine(run, "failed-input-logs");
+    var log = new Log(new LogSettings { Directory = directory });
+    var settings = new Settings { Conversion = Config() };
+    var exporter = new TextRefreshExporter(settings, log);
+    var source = Source("A|B|\r\n\"Text\"Rest|Wert|\r\n");
+    var original = File.ReadAllBytes(source);
+    var request = new TextRefreshRequest("TEXT;" + source, "A1", 1, "|", [], true, true);
+    for (var i = 0; i < 2; i++)
+        Throws<InvalidDataException>(() => exporter.Export(request));
+    var backups = Directory.GetFiles(directory, "failed-input_*.html");
+    Check(backups.Length == 2 && backups.All(p => File.ReadAllBytes(p).SequenceEqual(original)));
+    Check(File.ReadAllBytes(source).SequenceEqual(original));
+    var events = Directory.GetFiles(directory, "*.jsonl").SelectMany(File.ReadLines)
+        .Select(line => JsonDocument.Parse(line).RootElement.Clone()).ToArray();
+    Check(events.Count(e => e.GetProperty("event").GetString() == "Conversion.FailedInput.Saved") == 2);
+    Check(backups.All(path => events.Any(e => e.GetProperty("event").GetString() == "Conversion.FailedInput.Saved" &&
+        e.GetProperty("detail").GetProperty("backupPath").GetString() == path)));
+    // The limit failure also retains the complete input, without truncation.
+    settings.Conversion.MaxInputBytes = 2;
+    Throws<InvalidDataException>(() => exporter.Export(request));
+    Check(Directory.GetFiles(directory, "failed-input_*.html").Length == 3);
+    settings.Conversion.MaxInputBytes = 52428800;
+    exporter.Export(request with { Connection = "TEXT;" + Source("A|B|\r\nx|y|\r\n") });
+    Check(Directory.GetFiles(directory, "failed-input_*.html").Length == 3, "Successful import created a backup");
+    settings.Conversion.AllowedInputDirectory = Path.Combine(run, "forbidden");
+    Throws<InvalidDataException>(() => exporter.Export(request));
+    Check(Directory.GetFiles(directory, "failed-input_*.html").Length == 3, "Disallowed input was copied");
+    File.SetLastWriteTimeUtc(backups[0], DateTime.UtcNow.AddDays(-15));
+    log.Write("test.cleanup");
+    Check(!File.Exists(backups[0]) && File.Exists(backups[1]), "Backup retention differs from log retention");
+});
+Test("backup write failure preserves the original conversion error", () =>
+{
+    var directory = Path.Combine(run, "blocked-log-directory");
+    File.WriteAllText(directory, "not a directory");
+    var source = Source("A|B|\r\n\"Text\"Rest|Wert|\r\n");
+    try
+    {
+        Converter.Convert(source, Config(), log: new Log(new LogSettings { Directory = directory }));
+        throw new Exception("Expected parse error");
+    }
+    catch (InvalidDataException ex) { Check(ex.Message.Contains("Zeile 2: Zeichen nach")); }
+    Check(File.Exists(source));
+});
 Test("Refresh exporter rejects unsupported format and connections before writing", () =>
 {
     var output = Path.Combine(run, "refresh-reject"); var settings = new Settings { Conversion = Config() }; settings.Conversion.OutputDirectory = output;

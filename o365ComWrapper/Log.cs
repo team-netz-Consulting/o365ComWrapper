@@ -15,6 +15,33 @@ public sealed class Log
         this.settings = settings;
         directory = administrative ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "o365ComWrapper", "Logs") : Settings.Resolve(settings.Directory);
     }
+    public void SaveFailedInput(Stream source, string sourcePath, string error)
+    {
+        string? backupPath = null;
+        try
+        {
+            Directory.CreateDirectory(directory);
+            Conversion.Converter.RejectLinks(directory);
+            backupPath = Path.Combine(directory, $"failed-input_{DateTime.UtcNow:yyyyMMdd_HHmmss}_{Environment.ProcessId}_{correlation}_{Guid.NewGuid():N}.html");
+            // Copy the same exclusively opened source that failed, before EMS can remove it.
+            source.Position = 0;
+            using (var backup = new FileStream(backupPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                source.CopyTo(backup);
+                backup.Flush(true);
+            }
+            Write("Conversion.FailedInput.Saved", new { sourcePath, backupPath, bytes = source.Length, error });
+        }
+        catch (Exception ex)
+        {
+            if (backupPath is not null)
+            {
+                try { File.Delete(backupPath); }
+                catch (Exception) { }
+            }
+            Write("Conversion.FailedInput.Failed", new { sourcePath, error, backupError = ex.Message });
+        }
+    }
     public void Write(string name, object? detail = null, bool required = false)
     {
         try
@@ -23,7 +50,8 @@ public sealed class Log
             {
                 Directory.CreateDirectory(directory);
                 if (required) Registry.Security.RequireProtected(directory);
-                foreach (var old in Directory.EnumerateFiles(directory, "*.jsonl"))
+                foreach (var old in Directory.EnumerateFiles(directory, "*.jsonl")
+                    .Concat(Directory.EnumerateFiles(directory, "failed-input_*.html")))
                 {
                     try { if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-settings.RetentionDays)) File.Delete(old); }
                     catch (IOException) { }
