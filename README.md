@@ -29,6 +29,11 @@ zu prüfen.
 Die Quelldatei bleibt unverändert. Ausgaben und Fehler werden protokolliert. Der automatische
 COM-Start läuft ab Version 0.1.29 ohne Konsolenfenster.
 
+Der EMS-Import berücksichtigt auch nicht maskierte innere Anführungszeichen in umschlossenen
+Textfeldern, wie sie im Fehlerbericht vom 21.12.2026 vorkommen. Diese Zeichen bleiben im Zelltext
+erhalten. Regulär verdoppelte Anführungszeichen, eingebettete Pipes und mehrzeilige Zellen
+werden weiterhin unterstützt; unvollständig umschlossene Felder führen zu einem Fehler.
+
 Ab Version 0.1.31 erscheint bei erfolgreicher COM-Aktivierung im Exportmodus ein eigenes
 Statusfenster in der Benutzersitzung: zuerst „EMS-Export wird vorbereitet …“, beim Warten auf
 die Datei ein laufender Balken und anschließend Prozentwerte für Einlesen/Prüfen,

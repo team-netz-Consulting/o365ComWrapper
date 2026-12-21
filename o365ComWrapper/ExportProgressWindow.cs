@@ -48,9 +48,11 @@ public sealed class ExportProgressWindow : IProgress<ConversionProgress>, IDispo
             var controls = new CommonControls { Size = (uint)Marshal.SizeOf<CommonControls>(), Classes = 0x20 };
             if (!InitCommonControlsEx(ref controls)) throw new Win32Exception();
             var definition = new WindowClass { Size = (uint)Marshal.SizeOf<WindowClass>(), Procedure = Marshal.GetFunctionPointerForDelegate(procedure),
-                Instance = module, Cursor = LoadCursor(0, new nint(32512)), Background = new nint(16), ClassName = className };
+                Instance = module, Icon = LoadApplicationIcon(11, 12), SmallIcon = LoadApplicationIcon(49, 50),
+                Cursor = LoadCursor(0, new nint(32512)), Background = new nint(16), ClassName = className };
             if (RegisterClassEx(ref definition) == 0) throw new Win32Exception();
-            window = CreateWindowEx(0, className, "EMS-Export – o365ComWrapper", 0x00C80000,
+            // WS_EX_TOPMOST keeps export progress visible above the calling application.
+            window = CreateWindowEx(0x00000008, className, "EMS-Export – o365ComWrapper", 0x00C80000,
                 unchecked((int)0x80000000), unchecked((int)0x80000000), 540, 270, 0, 0, module, 0);
             if (window == 0) throw new Win32Exception();
             var scale = GetDpiForWindow(window) / 96.0;
@@ -84,7 +86,12 @@ public sealed class ExportProgressWindow : IProgress<ConversionProgress>, IDispo
                 displayed = next;
             }
             Update();
-            if (!stopping) { ShowWindow(window, 4); log.Write("Progress.Opened"); }
+            if (!stopping)
+            {
+                ShowWindow(window, 5); // SW_SHOW activates the window when it is first displayed.
+                SetForegroundWindow(window);
+                log.Write("Progress.Opened");
+            }
             while (true)
             {
                 var result = GetMessage(out var message, 0, 0, 0);
@@ -104,6 +111,12 @@ public sealed class ExportProgressWindow : IProgress<ConversionProgress>, IDispo
             GC.KeepAlive(procedure);
         }
     }
+
+    // The SDK embeds ApplicationIcon as native resource 32512 in the executable.
+    // LR_SHARED lets Windows manage the handles for the window class lifetime.
+    private static nint LoadApplicationIcon(int widthMetric, int heightMetric) =>
+        LoadImage(GetModuleHandle(null), new nint(32512), 1,
+            GetSystemMetrics(widthMetric), GetSystemMetrics(heightMetric), 0x8000);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)] private delegate nint WindowProc(nint hwnd, uint message, nuint wParam, nint lParam);
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct WindowClass
@@ -126,7 +139,10 @@ public sealed class ExportProgressWindow : IProgress<ConversionProgress>, IDispo
     [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern void PostQuitMessage(int code);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint LoadCursor(nint instance, nint name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint LoadImage(nint instance, nint name, uint type, int width, int height, uint flags);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint hwnd, int command);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowLong(nint hwnd, int index, int value);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetWindowText(nint hwnd, string text);

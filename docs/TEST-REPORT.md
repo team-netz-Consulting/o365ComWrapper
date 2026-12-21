@@ -1,8 +1,27 @@
-# Testbericht – Stand 18.12.2026
+# Testbericht – Stand 21.12.2026
 
-Aktueller Stand: **64 automatisierte Prüfungen erfolgreich, 0 fehlgeschlagen**; zusätzlich erfolgreicher Test
+Aktueller Stand: **68 automatisierte Prüfungen sowie die lokale Originaldateiprüfung erfolgreich, 0 fehlgeschlagen**; zusätzlich erfolgreicher Test
 des veröffentlichten Windows-x86-Programms einschließlich COM-Prozessübergang und geordnetem Shutdown.
 Dies ist **keine Abnahme als EMS-Excel-Ersatz**.
+
+## Fehlerbericht vom 21.12.2026: innere Anführungszeichen
+
+Der Benutzertrace von Version 0.1.31 meldet zweimal denselben Refresh-Abbruch in Zeile 327:
+„Zeichen nach schließendem Anführungszeichen.“ Die beiden gesicherten Eingabedateien sind
+bytegleich. EMS hat innere Anführungszeichen in einem bereits umschlossenen Textfeld nicht
+verdoppelt. COM-Aktivierung und Eingabepfadprüfung waren erfolgreich.
+
+Der Konverter aktiviert nun die EMS-Kompatibilität des Parsers. Sobald ein nicht maskiertes
+inneres Anführungszeichen erkannt wird, bleibt der innere Text dieses Feldes unverändert;
+das äußere schließende Anführungszeichen vor Trennzeichen, Zeilenende oder Dateiende beendet
+das Feld. Der Standardaufruf des Parsers bleibt streng. Bestehende RFC-Maskierung, eingebettete
+Pipes, mehrzeilige Zellen sowie Zelllimits und Fehler für unvollständige Felder sind geprüft.
+
+Die lokale Originaldateiprüfung lässt sich über `O365COMWRAPPER_TEST_EMS_REPORT` mit dem Pfad
+einer der gesicherten HTML-Dateien zuschalten. Sie konvertiert 2.487 Zeilen mit 38 Nutzspalten,
+vergleicht jeden Zelltext mit den umschlossenen Feldern der Originaldatei und validiert die XLSX
+mit dem Open XML SDK. Die Eingabe und erzeugte Arbeitsmappen werden nicht versioniert.
+Der erneute EMS-Lauf auf dem Terminalserver mit dieser Korrektur steht aus.
 
 ## Statusfenster und Fortschritt ab 0.1.31
 

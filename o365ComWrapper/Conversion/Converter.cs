@@ -105,7 +105,7 @@ public static class Converter
         if (stream.ReadByte() != 0xff || stream.ReadByte() != 0xfe) throw new InvalidDataException("UTF-16-LE-BOM fehlt.");
         if (stream.Length % 2 != 0) throw new InvalidDataException("Unvollständige UTF-16-Codeeinheit.");
         using var reader = new StreamReader(stream, new UnicodeEncoding(false, false, true), false, 4096, true);
-        foreach (var row in DelimitedParser.Read(reader)) yield return row;
+        foreach (var row in DelimitedParser.Read(reader, allowUnescapedQuotes: true)) yield return row;
     }
     public static void RejectLinks(string path)
     {

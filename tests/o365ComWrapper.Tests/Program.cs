@@ -194,6 +194,43 @@ Test("quotes, embedded pipe, empty fields, multiline CRLF and umlauts", () =>
     Check(rows.Length == 2 && rows[1].Cells.SequenceEqual(new[] { "Ä|Ö", "a\"b\r\nc", "", "" })); Check(rows[1].TrailingDelimiter);
 });
 Test("malformed quotes and post-quote text", () => { Throws<InvalidDataException>(() => Parse("\"unterminated")); Throws<InvalidDataException>(() => Parse("\"a\"x|b")); Throws<InvalidDataException>(() => Parse("ab\"c")); });
+Test("EMS unescaped inner quotes preserve text and column boundaries", () =>
+{
+    var text = "\"Kennung\"|\"Name\"|\r\n\"00123\"|\"Einrichtung \"Haus Beispiel\"\"|\r\n";
+    var rows = DelimitedParser.Read(new StringReader(text), allowUnescapedQuotes: true).ToArray();
+    Check(rows.Length == 2 && rows[1].Cells.SequenceEqual(new[] { "00123", "Einrichtung \"Haus Beispiel\"", "" }));
+    Check(rows[1].Line == 2 && rows[1].TrailingDelimiter);
+    var result = Converter.Convert(Source(text), Config());
+    Check(result.Rows == 2 && result.Columns == 2);
+    Check(Sheet(result.OutputPath).Descendants(ns + "t").Select(x => x.Value)
+        .SequenceEqual(new[] { "Kennung", "Name", "00123", "Einrichtung \"Haus Beispiel\"" }));
+});
+Test("EMS quote compatibility retains RFC escaping, embedded pipes and multiline records", () =>
+{
+    var text = "\"Ä|Ö\"|\"a\"\"b\r\nc\"|\"Text \"innen\" Ende\"|\r\n\"letzte \"Anmerkung\"\"";
+    var rows = DelimitedParser.Read(new StringReader(text), allowUnescapedQuotes: true).ToArray();
+    Check(rows.Length == 2 && rows[0].Cells.SequenceEqual(new[] { "Ä|Ö", "a\"b\r\nc", "Text \"innen\" Ende", "" }));
+    Check(rows[1].Line == 3 && rows[1].Cells.Single() == "letzte \"Anmerkung\"");
+    foreach (var invalid in new[] { "\"unterminated", "\"a\"x|b", "ab\"c", "\"Text \"innen\" Ende" })
+        Throws<InvalidDataException>(() => DelimitedParser.Read(new StringReader(invalid), allowUnescapedQuotes: true).ToArray());
+    Throws<InvalidDataException>(() => DelimitedParser.Read(new StringReader("\"Text \"" + new string('a', 32768) + "\"|"), allowUnescapedQuotes: true).ToArray());
+});
+if (Environment.GetEnvironmentVariable("O365COMWRAPPER_TEST_EMS_REPORT") is { Length: > 0 } reportPath)
+Test("supplied EMS report converts every cell without text loss", () =>
+{
+    var original = File.ReadAllLines(reportPath, Encoding.Unicode);
+    var expected = original.Select(line => System.Text.RegularExpressions.Regex.Matches(line, "(?:^|\\|)\"(.*?)\"(?=\\||$)")
+        .Select(match => match.Groups[1].Value).ToArray()).ToArray();
+    Check(expected.All(row => row.Length == 38));
+    var result = Converter.Convert(Source(File.ReadAllText(reportPath, Encoding.Unicode)), Config());
+    Check(result.Rows == expected.Length && result.Columns == expected[0].Length);
+    var actual = Sheet(result.OutputPath).Descendants(ns + "row").ToArray();
+    for (var i = 0; i < expected.Length; i++)
+        Check(actual[i].Descendants(ns + "t").Select(x => x.Value).SequenceEqual(expected[i]), $"Cell text differs in row {i + 1}");
+    using var document = SpreadsheetDocument.Open(result.OutputPath, false);
+    Check(!new OpenXmlValidator().Validate(document).Any());
+    Console.WriteLine($"Verified EMS report: {result.Rows} rows, {result.Columns} columns; {result.OutputPath}");
+});
 Test("field count reports physical line", () =>
 {
     var file = Source("a|b|\r\n\"multi\r\nline\"|x|\r\ny|\r\n");
@@ -739,7 +776,7 @@ Test("backup write failure preserves the original conversion error", () =>
         Converter.Convert(source, Config(), log: new Log(new LogSettings { Directory = directory }));
         throw new Exception("Expected parse error");
     }
-    catch (InvalidDataException ex) { Check(ex.Message.Contains("Zeile 2: Zeichen nach")); }
+    catch (InvalidDataException ex) { Check(ex.Message.Contains("Zeile 2: Anführungszeichen nicht geschlossen.")); }
     Check(File.Exists(source));
 });
 Test("Refresh exporter rejects unsupported format and connections before writing", () =>

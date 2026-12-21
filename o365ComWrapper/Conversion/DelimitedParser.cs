@@ -6,11 +6,13 @@ public sealed record DataRow(int Line, string[] Cells, bool TrailingDelimiter);
 
 public static class DelimitedParser
 {
-    // Strict RFC-style quoting, with the EMS pipe delimiter. Records are streamed.
-    public static IEnumerable<DataRow> Read(TextReader reader)
+    // Strict RFC-style quoting by default. EMS also emits unescaped quotes inside quoted fields.
+    public static IEnumerable<DataRow> Read(TextReader reader, bool allowUnescapedQuotes = false)
     {
         var cells = new List<string>();
         var field = new StringBuilder();
+        var rawField = new StringBuilder();
+        var rawQuotes = false;
         var line = 1;
         var start = 1;
         var quoted = false;
@@ -32,15 +34,30 @@ public static class DelimitedParser
             {
                 if (c == '"')
                 {
-                    if (reader.Peek() == '"') { reader.Read(); field.Append('"'); }
-                    else { quoted = false; closed = true; }
+                    var next = reader.Peek();
+                    if (allowUnescapedQuotes && next is not (-1 or '|' or '\r' or '\n') && (rawQuotes || next != '"'))
+                    {
+                        rawQuotes = true; rawField.Append(c);
+                    }
+                    else if (!rawQuotes && next == '"')
+                    {
+                        reader.Read(); field.Append('"');
+                        if (allowUnescapedQuotes) rawField.Append("\"\"");
+                    }
+                    else
+                    {
+                        quoted = false; closed = true;
+                        if (rawQuotes) { field.Clear(); field.Append(rawField); }
+                    }
                 }
                 else
                 {
                     field.Append(c);
+                    if (allowUnescapedQuotes) rawField.Append(c);
                     if (c == '\n' || (c == '\r' && reader.Peek() != '\n')) line++;
                 }
-                if (field.Length > 32767) throw new InvalidDataException($"Zeile {line}: Excel-Zelllimit überschritten.");
+                if (field.Length > 32767 || rawQuotes && rawField.Length > 32767)
+                    throw new InvalidDataException($"Zeile {line}: Excel-Zelllimit überschritten.");
                 continue;
             }
             if (c == '|')
@@ -62,6 +79,7 @@ public static class DelimitedParser
                 {
                     if (field.Length != 0) throw new InvalidDataException($"Zeile {line}: Anführungszeichen mitten im Feld.");
                     quoted = true;
+                    rawField.Clear(); rawQuotes = false;
                 }
                 else field.Append(c);
                 trailing = false;
